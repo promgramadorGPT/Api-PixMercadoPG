@@ -47,32 +47,37 @@ app.post("/criar-pix", async (req, res) => {
 });
 
 // ==========================================
-// 💳 ROTA 2: Criar Pagamento com Cartão (Blindada)
+// 💳 ROTA 2: Criar Pagamento com Cartão (Corrigida e Sincronizada)
 // ==========================================
 app.post("/criar-pagamento-cartao", async (req, res) => {
   try {
-    // Pegando as variáveis do corpo da requisição
-    const { token, valor, parcelas, bandeira, email, pedidoId } = req.body;
+    // 🔄 Sincronizado com os nomes exatos que o Brick envia do Front-end
+    const { token, amount, installments, paymentMethodId, payer, email, pedidoId } = req.body;
 
-    // Se não enviar o token seguro do front-end, barra aqui
-    if (!token || !valor) {
-      return res.status(400).json({ error: "Token ou valor inválidos." });
+    // Validação de segurança inicial
+    if (!token || !amount) {
+      return res.status(400).json({ error: "Token ou valor (amount) inválidos." });
     }
 
     const result = await payment.create({
       body: {
-        transaction_amount: Number(valor),
+        transaction_amount: Number(amount), // Captura o valor correto
         token: token,
         description: `Pedido Loja #${pedidoId || 'encomenda'}`,
-        installments: Number(parcelas || 1),
-        payment_method_id: bandeira,
+        installments: Number(installments || 1), // Captura as parcelas corretas
+        payment_method_id: paymentMethodId, // Captura a bandeira correta (ex: 'visa', 'master')
         payer: {
-          email: email || "teste_cartao@email.com"
+          email: email || "teste_cartao@email.com",
+          // 🔥 Adiciona os dados reais coletados pelo formulário seguro para passar no Antifraude:
+          identification: payer?.identification || undefined, 
+          first_name: payer?.first_name || undefined
         }
       }
     });
 
-    // Retorna a resposta simplificada para o front-end
+    console.log(`💳 Transação processada. ID: ${result.id} | Status: ${result.status} | Detalhe: ${result.status_detail}`);
+
+    // Retorna a resposta limpa para o front-end tratar no alert
     res.json({
       paymentId: result.id,
       status: result.status, 
@@ -81,9 +86,12 @@ app.post("/criar-pagamento-cartao", async (req, res) => {
 
   } catch (err) {
     console.log("Erro rota cartao:", err);
-    res.status(500).json({ error: err.message });
+    // Se o Mercado Pago rejeitar por algum campo, capturamos o erro interno da API deles
+    const errMsg = err.message || "Erro interno no processamento do cartão.";
+    res.status(500).json({ error: errMsg });
   }
 });
+
 
 // ==========================================
 // 🔍 ROTA 3: Verificar Status
